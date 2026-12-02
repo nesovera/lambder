@@ -27,6 +27,7 @@ import { LambderApiModule, type LambderApiModuleOptionChecks, type LambderApiMod
 import { type LambderHttpEvent, type LambderRenderContext, type LambderSessionRenderContext } from "./LambderContext.js";
 import type { LambderMaybePromise } from "../shared/util/LambderTypeUtilities.js";
 import { type LambderCallSummary } from "./LambderCallSummary.js";
+import { type LambderWorkerHandler, type LambderWorkerHandlerOptions } from "./LambderWorkerHandler.js";
 import { type LambderMergedNamedMaps, type LambderNamedMapsOption, type LambderRouteHandler, type LambderInputValidationHandler, type LambderFallbackHandler, type LambderGlobalErrorHandler, type LambderAfterRenderHook, type LambderBeforeRenderHook, type LambderFallbackHook, type LambderActionTools, type LambderCreateOptions, type LambderGivenOption, type LambderHandler, type LambderNestedOptionChecks, type LambderNoExtraKeys, type LambderSessionEnabledInstance, type LambderSessionRouteHandler } from "./LambderCreateOptions.js";
 /** Everything `lambder/testing` may put under a built instance: the pipeline's stores, and the source its files are read from. */
 export type LambderInstanceBackends = LambderPipelineBackends & {
@@ -105,7 +106,7 @@ export default class Lambder<TApp extends LambderAppTypes = LambderPlainAppTypes
     private readonly apiHandlers;
     /** Every group name registered, lazy or not: the duplicate-group check. */
     private readonly apiGroupNames;
-    /** The lazy groups not loaded yet, each with its load in progress, if one is. */
+    /** The load of each lazy group not loaded yet, by the group's name. */
     private readonly lazyApiGroups;
     /**
      * The guards given at creation merged into one map, and every registered
@@ -123,7 +124,8 @@ export default class Lambder<TApp extends LambderAppTypes = LambderPlainAppTypes
     /** Every API's refusals option as written, for apiOptionEntries(); its definition holds the resolved set. */
     private readonly refusalOptions;
     private hookList;
-    private initPromise;
+    /** The `created` hooks, run before the first invocation is handled. */
+    private readonly initialization;
     private globalErrorHandler;
     private routeFallbackHandler;
     private apiFallbackHandler;
@@ -134,6 +136,8 @@ export default class Lambder<TApp extends LambderAppTypes = LambderPlainAppTypes
     private eventActionList;
     private corsConfig;
     private finalizeOptions;
+    /** Whether the app named `compression` at create(): what decides it where compressing is not the default (see finalizeOptionsFor). */
+    private readonly compressionNamed;
     /** Whether every endpoint has to declare guards (create()'s requireApiGuards). */
     private readonly requireApiGuards;
     /** Whether every refusal an API answers with has to name a code (declareRefusals's requireCodes). */
@@ -284,10 +288,9 @@ export default class Lambder<TApp extends LambderAppTypes = LambderPlainAppTypes
      */
     private prepareApiGroup;
     /**
-     * A lazy group, loaded once: its import, checked to be the group it was
-     * registered as, then registered. Concurrent first calls share one load;
-     * a failed load is forgotten, so the next call tries again rather than
-     * answering every later call with the first failure.
+     * A lazy group's load (see LambderOneTimeWork for who runs it and when):
+     * its import, checked to be the group it was registered as, then
+     * registered.
      */
     private loadLazyApiGroup;
     /**
@@ -412,9 +415,49 @@ export default class Lambder<TApp extends LambderAppTypes = LambderPlainAppTypes
     getResponseBuilder(ctx?: LambderRenderContext): LambderResponseBuilder;
     private getResolver;
     getHandler(): LambderHandler;
+    /**
+     * The instance as a Cloudflare Worker: what the Worker's module exports
+     * as its default.
+     *
+     * @example
+     * // worker.ts
+     * export default lambder.getWorkerHandler();
+     *
+     * Each request reaches the same routes, APIs, hooks and guards a Lambda's
+     * would, as the event a gateway would have delivered (`ctx.event` is a
+     * payload format 2.0 event, `ctx.ip` the address Cloudflare observed),
+     * and the answer goes back as a Response. A handler that needs what only
+     * a Worker has (a binding, `waitUntil`, the request's `cf` properties)
+     * asks currentWorkerRequest(). The Worker needs the `nodejs_compat`
+     * compatibility flag.
+     *
+     * Two things differ from a Lambda behind an HTTP API. Answers are
+     * compressed only when the app names `compression` at create(), since
+     * Cloudflare's network compresses what a Worker answers. And a request
+     * body over `maxRequestBytes` (default 6 MB, a Lambda invocation's own
+     * limit) is answered 413 before the server sees it.
+     *
+     * `TEnv` types the bindings the handler's `fetch` takes, for an app that
+     * holds the export to Cloudflare's `ExportedHandler<Env>`. It is the
+     * project's own `Cloudflare.Env` unless named.
+     */
+    getWorkerHandler<TEnv = Cloudflare.Env>(options?: LambderWorkerHandlerOptions): LambderWorkerHandler<TEnv>;
     /** True when the Lambda event is an API Gateway HTTP event (REST API v1 or HTTP API / Function URL v2). */
     static isHttpEvent(event: unknown): event is LambderHttpEvent;
-    private ensureInitialized;
+    /**
+     * How an answer to this event is finalized: as the app set it at
+     * create(), but for compression it left unnamed, which is the default
+     * behind an HTTP API and a Function URL only. The other two compress
+     * when the app names it:
+     *
+     * - A REST API (a 1.0 event) hands a compressed body on to the browser
+     *   only when its binaryMediaTypes match, which in practice means `*\/*`:
+     *   compressing there by default would send most answers as base64 text.
+     * - A Worker's network compresses what the Worker answers, for each
+     *   visitor as that visitor accepts it, and compressing here first would
+     *   spend the Worker's CPU time on work the network does anyway.
+     */
+    private finalizeOptionsFor;
     private applyCors;
     /**
      * The beforeRender hooks, in priority order: the replaced context to
@@ -646,7 +689,7 @@ export declare const initLambder: <TSessionData = any>() => {
              * endpoint's codes alone.
              */
             refuse: LambderDeclaredRefuse<LambderHandlerRefusalsOf<LambderMergedRefusalVocabulary<TRefusals>, keyof LambderMergedRefusalVocabulary<TRefusals> & string>, TRequireCodes>;
-            create<const TOptions extends LambderInitCreateOptions<TSessionData>>(options: TOptions & Record<Exclude<keyof TOptions, "session" | "guards" | "idempotency" | "apiVersion" | "cors" | "apiPath" | "apiSignatures" | "sessionGuards" | "trustedClientIpHeaders" | "trustedHostHeaders" | "originProof" | "files" | "etag" | "rateLimits" | "minApiVersion" | "compression" | "maxResponseBytes" | "maxRequestPayloadBytes" | "callSummary" | "requireApiGuards" | "crashes">, never> & LambderNestedOptionChecks<TSessionData, TOptions, LambderMergedRefusalVocabulary<TRefusals>>): Lambder<{
+            create<const TOptions extends LambderInitCreateOptions<TSessionData>>(options: TOptions & Record<Exclude<keyof TOptions, "session" | "guards" | "idempotency" | "apiVersion" | "cors" | "apiPath" | "apiSignatures" | "sessionGuards" | "trustedClientIpHeaders" | "trustedHostHeaders" | "originProof" | "compression" | "files" | "etag" | "rateLimits" | "minApiVersion" | "maxResponseBytes" | "maxRequestPayloadBytes" | "callSummary" | "requireApiGuards" | "crashes">, never> & LambderNestedOptionChecks<TSessionData, TOptions, LambderMergedRefusalVocabulary<TRefusals>>): Lambder<{
                 session: TSessionData;
                 policies: TOptions["rateLimits"] extends {
                     policies: infer TPolicies;
@@ -672,7 +715,7 @@ export declare const initLambder: <TSessionData = any>() => {
          * endpoint's codes alone.
          */
         refuse: LambderDeclaredRefuse<LambderHandlerRefusalsOf<LambderMergedRefusalVocabulary<TRefusals>, keyof LambderMergedRefusalVocabulary<TRefusals> & string>, TRequireCodes>;
-        create<const TOptions extends LambderInitCreateOptions<TSessionData>>(options: TOptions & Record<Exclude<keyof TOptions, "session" | "guards" | "idempotency" | "apiVersion" | "cors" | "apiPath" | "apiSignatures" | "sessionGuards" | "trustedClientIpHeaders" | "trustedHostHeaders" | "originProof" | "files" | "etag" | "rateLimits" | "minApiVersion" | "compression" | "maxResponseBytes" | "maxRequestPayloadBytes" | "callSummary" | "requireApiGuards" | "crashes">, never> & LambderNestedOptionChecks<TSessionData, TOptions, LambderMergedRefusalVocabulary<TRefusals>>): Lambder<{
+        create<const TOptions extends LambderInitCreateOptions<TSessionData>>(options: TOptions & Record<Exclude<keyof TOptions, "session" | "guards" | "idempotency" | "apiVersion" | "cors" | "apiPath" | "apiSignatures" | "sessionGuards" | "trustedClientIpHeaders" | "trustedHostHeaders" | "originProof" | "compression" | "files" | "etag" | "rateLimits" | "minApiVersion" | "maxResponseBytes" | "maxRequestPayloadBytes" | "callSummary" | "requireApiGuards" | "crashes">, never> & LambderNestedOptionChecks<TSessionData, TOptions, LambderMergedRefusalVocabulary<TRefusals>>): Lambder<{
             session: TSessionData;
             policies: TOptions["rateLimits"] extends {
                 policies: infer TPolicies;
@@ -735,7 +778,7 @@ export declare const initLambder: <TSessionData = any>() => {
              * endpoint's codes alone.
              */
             refuse: LambderDeclaredRefuse<LambderHandlerRefusalsOf<LambderMergedRefusalVocabulary<TRefusals>, keyof LambderMergedRefusalVocabulary<TRefusals> & string>, TRequireCodes_1>;
-            create<const TOptions extends LambderInitCreateOptions<TSessionData>>(options: TOptions & Record<Exclude<keyof TOptions, "session" | "guards" | "idempotency" | "apiVersion" | "cors" | "apiPath" | "apiSignatures" | "sessionGuards" | "trustedClientIpHeaders" | "trustedHostHeaders" | "originProof" | "files" | "etag" | "rateLimits" | "minApiVersion" | "compression" | "maxResponseBytes" | "maxRequestPayloadBytes" | "callSummary" | "requireApiGuards" | "crashes">, never> & LambderNestedOptionChecks<TSessionData, TOptions, LambderMergedRefusalVocabulary<TRefusals>>): Lambder<{
+            create<const TOptions extends LambderInitCreateOptions<TSessionData>>(options: TOptions & Record<Exclude<keyof TOptions, "session" | "guards" | "idempotency" | "apiVersion" | "cors" | "apiPath" | "apiSignatures" | "sessionGuards" | "trustedClientIpHeaders" | "trustedHostHeaders" | "originProof" | "compression" | "files" | "etag" | "rateLimits" | "minApiVersion" | "maxResponseBytes" | "maxRequestPayloadBytes" | "callSummary" | "requireApiGuards" | "crashes">, never> & LambderNestedOptionChecks<TSessionData, TOptions, LambderMergedRefusalVocabulary<TRefusals>>): Lambder<{
                 session: TSessionData;
                 policies: TOptions["rateLimits"] extends {
                     policies: infer TPolicies;
@@ -772,7 +815,7 @@ export declare const initLambder: <TSessionData = any>() => {
             code?: undefined;
             data?: undefined;
         }) | undefined) => never;
-        create<const TOptions extends LambderInitCreateOptions<TSessionData>>(options: TOptions & Record<Exclude<keyof TOptions, "session" | "guards" | "idempotency" | "apiVersion" | "cors" | "apiPath" | "apiSignatures" | "sessionGuards" | "trustedClientIpHeaders" | "trustedHostHeaders" | "originProof" | "files" | "etag" | "rateLimits" | "minApiVersion" | "compression" | "maxResponseBytes" | "maxRequestPayloadBytes" | "callSummary" | "requireApiGuards" | "crashes">, never> & LambderNestedOptionChecks<TSessionData, TOptions, {}>): Lambder<{
+        create<const TOptions extends LambderInitCreateOptions<TSessionData>>(options: TOptions & Record<Exclude<keyof TOptions, "session" | "guards" | "idempotency" | "apiVersion" | "cors" | "apiPath" | "apiSignatures" | "sessionGuards" | "trustedClientIpHeaders" | "trustedHostHeaders" | "originProof" | "compression" | "files" | "etag" | "rateLimits" | "minApiVersion" | "maxResponseBytes" | "maxRequestPayloadBytes" | "callSummary" | "requireApiGuards" | "crashes">, never> & LambderNestedOptionChecks<TSessionData, TOptions, {}>): Lambder<{
             session: TSessionData;
             policies: TOptions["rateLimits"] extends {
                 policies: infer TPolicies;
@@ -809,7 +852,7 @@ export declare const initLambder: <TSessionData = any>() => {
         code?: undefined;
         data?: undefined;
     }) | undefined) => never;
-    create<const TOptions extends LambderInitCreateOptions<TSessionData>>(options: TOptions & Record<Exclude<keyof TOptions, "session" | "guards" | "idempotency" | "apiVersion" | "cors" | "apiPath" | "apiSignatures" | "sessionGuards" | "trustedClientIpHeaders" | "trustedHostHeaders" | "originProof" | "files" | "etag" | "rateLimits" | "minApiVersion" | "compression" | "maxResponseBytes" | "maxRequestPayloadBytes" | "callSummary" | "requireApiGuards" | "crashes">, never> & LambderNestedOptionChecks<TSessionData, TOptions, {}>): Lambder<{
+    create<const TOptions extends LambderInitCreateOptions<TSessionData>>(options: TOptions & Record<Exclude<keyof TOptions, "session" | "guards" | "idempotency" | "apiVersion" | "cors" | "apiPath" | "apiSignatures" | "sessionGuards" | "trustedClientIpHeaders" | "trustedHostHeaders" | "originProof" | "compression" | "files" | "etag" | "rateLimits" | "minApiVersion" | "maxResponseBytes" | "maxRequestPayloadBytes" | "callSummary" | "requireApiGuards" | "crashes">, never> & LambderNestedOptionChecks<TSessionData, TOptions, {}>): Lambder<{
         session: TSessionData;
         policies: TOptions["rateLimits"] extends {
             policies: infer TPolicies;

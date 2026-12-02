@@ -165,7 +165,7 @@ export const DEFAULT_RESPONSE_COMPRESSION_SETTINGS = {
     quality: 5,
 };
 export const DEFAULT_FINALIZE_OPTIONS = {
-    compression: { v1: null, v2: DEFAULT_RESPONSE_COMPRESSION_SETTINGS },
+    compression: DEFAULT_RESPONSE_COMPRESSION_SETTINGS,
     etag: true,
     maxResponseBytes: 5_500_000,
 };
@@ -302,15 +302,15 @@ ctx, response, options, format = "v1") => {
             : Buffer.from(String(response.body), "utf8");
         const contentType = response.getHeader("Content-Type")?.[0];
         const alreadyEncoded = !!response.getHeader("Content-Encoding");
-        const formatCompression = options.compression[format];
+        const { compression } = options;
         const eligibleForCompression = !alreadyEncoded && (response.compress === true ||
             (response.compress === "auto" &&
-                formatCompression !== null &&
-                identity.length >= formatCompression.minBytes &&
+                compression !== null &&
+                identity.length >= compression.minBytes &&
                 isCompressibleContentType(contentType)));
         // compress: true forces compression even with it off, so the
         // settings fall back to the defaults rather than being absent.
-        const settings = formatCompression ?? DEFAULT_RESPONSE_COMPRESSION_SETTINGS;
+        const settings = compression ?? DEFAULT_RESPONSE_COMPRESSION_SETTINGS;
         let encoding = null;
         if (eligibleForCompression) {
             // Vary even when this client didn't accept an encoding, to keep caches correct.

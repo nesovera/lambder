@@ -233,7 +233,9 @@ export type LambderCreateOptions<TSessionData = any> = {
      * `{ minBytes: 860, encodings: ["br", "gzip"], quality: 5 }`, the default
      * behind an HTTP API or a Function URL; behind a REST API it is off unless
      * named here, since a REST API decodes base64 only for its
-     * binaryMediaTypes. `false` disables it. `encodings` is a preference order, so `["gzip"]` opts out
+     * binaryMediaTypes, and so it is on a Cloudflare Worker
+     * (getWorkerHandler), whose network compresses what the Worker answers.
+     * `false` disables it. `encodings` is a preference order, so `["gzip"]` opts out
      * of Brotli for a client or CDN that mishandles it, and `quality` is the
      * Brotli quality, the same field the at-rest stores take.
      */
@@ -261,7 +263,9 @@ export type LambderCreateOptions<TSessionData = any> = {
      * per request is not a limit. API Gateway APPENDS to x-forwarded-for, so
      * behind API Gateway alone the leftmost entry is the client's own claim
      * and the header should be left out. A Lambda invoke reads none of these:
-     * its ctx.ip is the invoker's `clientIp`.
+     * its ctx.ip is the invoker's `clientIp`. Nor does a Cloudflare Worker
+     * (getWorkerHandler), whose ctx.ip is the address Cloudflare observed,
+     * except on a request that carries the `originProof`.
      */
     trustedClientIpHeaders?: readonly string[];
     /**

@@ -85,6 +85,14 @@ export {
     LAMBDER_INVOKE_PROTOCOL,
 } from "./invoke/LambderLambdaEvent.js";
 export type { LambderSynthesizedRequest, LambderLambdaHttpResult, LambderInvokeSession } from "./invoke/LambderLambdaEvent.js";
+// The server as a Cloudflare Worker (lambder.getWorkerHandler()), and the request a Worker is answering.
+export { currentWorkerRequest } from "./core/LambderWorkerHandler.js";
+export type {
+    LambderWorkerHandler,
+    LambderWorkerHandlerOptions,
+    LambderWorkerRequest,
+    LambderWorkerExecutionContext,
+} from "./core/LambderWorkerHandler.js";
 
 // The API core: the request, answer, envelope and pipeline both the server and the mock runtime run
 export { LambderApiPipeline } from "./api/LambderApiPipeline.js";

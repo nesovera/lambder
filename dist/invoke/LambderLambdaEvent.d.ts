@@ -10,7 +10,7 @@
  */
 import type { APIGatewayProxyEvent, APIGatewayProxyEventV2, Context } from "aws-lambda";
 import type { LambderHttpEventFormat } from "../core/LambderContext.js";
-import { LAMBDER_PARENT_REQUEST_HEADER } from "../shared/wire/LambderInvokeApiId.js";
+import { LAMBDER_PARENT_REQUEST_HEADER } from "../shared/wire/LambderEventApiIds.js";
 import type { LambderCompressedBrotliPayload, LambderCompressedGzipPayload } from "../shared/wire/LambderRequestPayload.js";
 /**
  * Marks a synthesized request as an invoke, for guards and hooks that want to

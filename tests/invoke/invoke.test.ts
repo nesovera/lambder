@@ -40,7 +40,7 @@ import LambderInvokeCaller, {
     type LambderInvokeTransport,
 } from '../../src/invoke/LambderInvokeCaller.js';
 import { LAMBDER_INVOKE_HEADER, LAMBDER_INVOKED_BY_HEADER, synthesizeLambdaHttpEvent } from '../../src/invoke/LambderLambdaEvent.js';
-import { LAMBDER_INVOKE_API_ID, LAMBDER_LOCAL_API_ID } from '../../src/shared/wire/LambderInvokeApiId.js';
+import { LAMBDER_INVOKE_API_ID, LAMBDER_LOCAL_API_ID } from '../../src/shared/wire/LambderEventApiIds.js';
 import LambderCaller from '../../src/client/LambderCaller.js';
 import { describeCrash, errorFromCrashDetail } from '../../src/shared/wire/LambderCrashDetail.js';
 import type { LambderValidationError } from '../../src/shared/wire/LambderApiOutcome.js';

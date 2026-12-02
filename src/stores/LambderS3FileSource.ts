@@ -1,6 +1,6 @@
 import type { S3Client, S3ClientConfig } from "@aws-sdk/client-s3";
 import { remoteStoreFile, type LambderFile, type LambderFileSource } from "../shared/contracts/LambderFileSource.js";
-import { withInstallHint } from "./LambderSdkInstallHint.js";
+import { installHint } from "./LambderSdkInstallHint.js";
 
 type ClientSdk = typeof import("@aws-sdk/client-s3");
 
@@ -79,7 +79,7 @@ export class LambderS3FileSource implements LambderFileSource {
 
     /** The SDK, loaded on the first read, and the client: the one supplied, or one made from clientConfig. */
     private async s3(): Promise<{ sdk: ClientSdk; client: S3Client }> {
-        this.clientSdk ??= withInstallHint(import("@aws-sdk/client-s3"), "@aws-sdk/client-s3", "LambderS3FileSource", () => { this.clientSdk = undefined; });
+        this.clientSdk ??= import("@aws-sdk/client-s3").catch(installHint("@aws-sdk/client-s3", "LambderS3FileSource", () => { this.clientSdk = undefined; }));
         const sdk = await this.clientSdk;
         this.client ??= new sdk.S3Client(this.clientConfig ?? {});
         return { sdk, client: this.client };

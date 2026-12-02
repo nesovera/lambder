@@ -1,6 +1,6 @@
 {
   "name": "lambder",
-  "version": "16.3.1",
+  "version": "16.4.1",
   "sideEffects": false,
   "description": "Opinionated serverless web framework for TypeScript on AWS Lambda: type-safe APIs from Zod schemas, DynamoDB sessions, and declarative rate limits, authorization guards and idempotency.",
   "keywords": [
@@ -105,7 +105,7 @@
     "cookie": "^1.0.2",
     "js-cookie": "^3.0.5",
     "lru-cache": "^11.5.2",
-    "mime-types": "^2.1.35",
+    "mime": "^4.1.2",
     "path-to-regexp": "^6.2.1",
     "tough-cookie": "^6.0.2"
   },
@@ -148,14 +148,16 @@
     "@aws-sdk/client-s3": "^3.1127.0",
     "@aws-sdk/s3-presigned-post": "^3.1141.0",
     "@aws-sdk/s3-request-presigner": "^3.1141.0",
+    "@cloudflare/workers-types": "^5.20261201.1",
     "@types/js-cookie": "^3.0.6",
-    "@types/mime-types": "^2.1.4",
     "@types/node": "^24.9.0",
     "@typescript-eslint/eslint-plugin": "^8.70.0",
     "@typescript-eslint/parser": "^8.70.0",
     "aws-sdk-client-mock": "^4.1.0",
     "eslint": "^8.57.0",
+    "miniflare": "^4.20260730.0",
     "msw": "^2.15.0",
+    "rolldown": "~1.2.8",
     "typescript": "^6.0.3",
     "vitest": "^5.0.0",
     "zod": "^4.6.2"

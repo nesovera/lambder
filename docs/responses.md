@@ -235,7 +235,9 @@ Responses are finalized once at the end of the request:
 
 - **Automatic compression** when the client accepts it, the body is
   compressible and large enough. On a REST API only when `compression` is
-  named at creation; see [Event formats](./routing.md#event-formats).
+  named at creation; see [Event formats](./routing.md#event-formats). The
+  same on a [Cloudflare Worker](./workers.md#what-differs-from-lambda),
+  whose network compresses what the Worker answers.
 - **Automatic ETag** plus `If-None-Match` 304 handling on GET/HEAD 200
   responses. The tag is taken over the uncompressed body and names the
   encoding (`"<hash>-br"`), so each representation has its own and a
@@ -284,6 +286,13 @@ for the API's `binaryMediaTypes`, so turn it on together with
 `binaryMediaTypes: ["*/*"]`, or leave it to the REST API's own
 `minimumCompressionSize`. HTTP APIs and Function URLs pass base64 through
 and compress by default.
+
+On a Cloudflare Worker (`getWorkerHandler`) compression is likewise off
+unless `compression` is given: Cloudflare's network compresses what a Worker
+answers, so compressing first spends the Worker's CPU time on work done
+anyway. Named, Lambder compresses as on Lambda, in an encoding the visitor
+asked for, and the answer leaves the Worker as it is. See
+[Cloudflare Workers](./workers.md#what-differs-from-lambda).
 
 An API's answers compress by these rules on their own, and an API that needs
 otherwise says so where it is declared, with `compress` beside its schemas:

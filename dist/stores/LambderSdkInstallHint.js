@@ -7,8 +7,14 @@
  * message naming the class that needed it and the command that installs it.
  * The failure is not remembered: the package may be installed later in the
  * same process (tests do), and the next caller names itself.
+ *
+ * What it returns is written as the import's own `.catch`, in the same
+ * expression: `import("x").catch(installHint("x", ...))`. That is how esbuild,
+ * and wrangler with it, tells a package that may be missing from one that has
+ * to be there. Written any other way, an app without the package could not be
+ * bundled at all, whether or not it uses the class that loads it.
  */
-export const withInstallHint = (loading, packageName, user, reset) => loading.catch((cause) => {
+export const installHint = (packageName, user, reset) => (cause) => {
     reset();
     throw new Error(`${user} requires ${packageName}: npm install ${packageName}`, { cause });
-});
+};

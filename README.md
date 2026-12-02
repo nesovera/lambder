@@ -98,6 +98,12 @@ const company = await caller.companies.get({ slug: "acme" });
 - **Runs anywhere Lambda does.** API Gateway REST APIs (payload v1), HTTP APIs
   (payload v2) and Lambda Function URLs; the payload format is detected per
   event.
+- **Runs on Cloudflare Workers too.** `export default lambder.getWorkerHandler()`
+  is the same app as a Worker: each request reaches it as the event a gateway
+  would have delivered, and `currentWorkerRequest()` hands a handler the
+  Worker's bindings and `waitUntil`. See
+  [Cloudflare Workers](./docs/workers.md) for what carries over and what does
+  not.
 
 ## Installation
 
@@ -114,6 +120,7 @@ whatever the code you actually import needs:
 | --- | --- |
 | `lambder/client` (browser, shared isomorphic code) | `zod`. `LambderCookieJar` pulls in `tough-cookie` and its public suffix list, so a bundle that never imports the jar never carries either |
 | `lambder` on AWS Lambda (any current Node.js runtime; the package needs Node 20 or later) | `zod`. The runtime already provides the AWS SDK v3, so mark the SDK packages as dev dependencies and keep them out of the deployment package, as long as the runtime's `@aws-sdk/client-dynamodb` is new enough for `LambderDdbRateLimiter` (3.868.0, see below) |
+| `lambder` on Cloudflare Workers | `zod`, and the Worker's `nodejs_compat` compatibility flag. See [Cloudflare Workers](./docs/workers.md) for the bundler settings |
 | `lambder` anywhere else (a long-running server, a container, local tests) | `zod`, plus `@aws-sdk/client-dynamodb` when sessions or the DynamoDB stores are used; it is loaded on the first table access, so an app that uses neither does not need it |
 | `LambderS3FileSource` | `@aws-sdk/client-s3`, loaded on first read |
 | `LambderInvokeCaller` | `@aws-sdk/client-lambda`, loaded on the first call |
@@ -149,7 +156,8 @@ tree-shaking.
 
 Source layout mirrors this: `src/api/` (the isomorphic API core: request,
 answer, envelope, pipeline, and the declarative policies the pipeline runs),
-`src/core/` (the Lambda server adapter: routes, files, hooks, finalization),
+`src/core/` (the Lambda server adapter: routes, files, hooks, finalization,
+and the Worker handler that hands it a Cloudflare Worker's requests),
 `src/session/` (the session manager, controller and crypto), `src/secrets/`
 (one-shot secrets over their store), `src/stores/`
 (every store and file-source implementation, DynamoDB and in-memory alike,
@@ -176,6 +184,7 @@ guide that matches what you are building. The full index lives in
 | [Getting started](./docs/getting-started.md) | The three-step path from a first API to a typed frontend call |
 | [Configuration](./docs/configuration.md) | Every `initLambder().create({...})` option, in one reference |
 | [Routing and actions](./docs/routing.md) | Routes, matchers, hooks, fallbacks, crash reporting, and non-HTTP invocations |
+| [Cloudflare Workers](./docs/workers.md) | `getWorkerHandler`: the same app as a Worker, its bindings and `waitUntil`, and what differs from Lambda |
 | [APIs and refusals](./docs/apis.md) | `defineApi`, groups and lazy groups, the mode the guards decide, the inferred contract, `refuse()` and `LambderApiRefusal`, the signature file |
 | [Responses](./docs/responses.md) | The render context and its response tools (headers, cookies, log entries), the response builder routes and hooks use, compression, ETag and the size cap |
 | [Sessions](./docs/sessions.md) | Sessions over a store, cookie scope, secrets at rest, `dataRefresh`, the controller API |

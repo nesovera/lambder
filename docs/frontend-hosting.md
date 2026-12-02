@@ -24,7 +24,7 @@ The instance owns one reader over it, `lambder.files`, and `servePublicFiles`,
 which does everything else for every source: the path rule, an in-memory file
 cache for warm invocations (default 32MB, 2MB per file), a short memory of
 paths it had no file for (60 seconds by default), a compiled-template cache,
-mime fallback from the extension with a UTF-8 charset on text types.
+mime fallback from the extension with a UTF-8 charset on text types and JSON.
 Cache-Control (immutable for content-hashed build output), ETag and
 compression are applied by the serving slot and the response pipeline.
 

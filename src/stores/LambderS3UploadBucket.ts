@@ -15,7 +15,7 @@ import {
 import { contentDispositionHeader } from "../shared/util/LambderContentDisposition.js";
 import { uploadObjectFormFields, uploadObjectHeaders } from "../shared/wire/LambderUploadObjectFields.js";
 import { refuseUnacceptedUpload } from "../shared/wire/LambderUploadRefusal.js";
-import { withInstallHint } from "./LambderSdkInstallHint.js";
+import { installHint } from "./LambderSdkInstallHint.js";
 import type { LambderMemoryUploadBucketOptions } from "./LambderMemoryUploadBucket.js";
 import { LAMBDER_BACKEND_SWAP } from "../shared/util/LambderTestingDoors.js";
 import { delegateToTwin, registerSwappableInstance } from "../shared/util/LambderSwappableInstances.js";
@@ -260,19 +260,19 @@ export class LambderS3UploadBucket implements LambderUploadBucket {
     }
 
     private async s3(): Promise<{ sdk: ClientSdk; client: S3Client }> {
-        this.clientSdk ??= withInstallHint(import("@aws-sdk/client-s3"), "@aws-sdk/client-s3", "LambderS3UploadBucket", () => { this.clientSdk = undefined; });
+        this.clientSdk ??= import("@aws-sdk/client-s3").catch(installHint("@aws-sdk/client-s3", "LambderS3UploadBucket", () => { this.clientSdk = undefined; }));
         const sdk = await this.clientSdk;
         this.client ??= new sdk.S3Client(this.clientConfig ?? {});
         return { sdk, client: this.client };
     }
 
     private loadPresignedPostSdk(): Promise<PresignedPostSdk> {
-        this.presignedPostSdk ??= withInstallHint(import("@aws-sdk/s3-presigned-post"), "@aws-sdk/s3-presigned-post", "LambderS3UploadBucket", () => { this.presignedPostSdk = undefined; });
+        this.presignedPostSdk ??= import("@aws-sdk/s3-presigned-post").catch(installHint("@aws-sdk/s3-presigned-post", "LambderS3UploadBucket", () => { this.presignedPostSdk = undefined; }));
         return this.presignedPostSdk;
     }
 
     private loadRequestPresignerSdk(): Promise<RequestPresignerSdk> {
-        this.requestPresignerSdk ??= withInstallHint(import("@aws-sdk/s3-request-presigner"), "@aws-sdk/s3-request-presigner", "LambderS3UploadBucket", () => { this.requestPresignerSdk = undefined; });
+        this.requestPresignerSdk ??= import("@aws-sdk/s3-request-presigner").catch(installHint("@aws-sdk/s3-request-presigner", "LambderS3UploadBucket", () => { this.requestPresignerSdk = undefined; }));
         return this.requestPresignerSdk;
     }
 }

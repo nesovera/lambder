@@ -10,7 +10,7 @@
  */
 import { restoreBytes } from "../shared/wire/LambderCompressionCodec.js";
 import { bytesToBase64 } from "../shared/util/LambderBase64.js";
-import { LAMBDER_INVOKE_API_ID, LAMBDER_LOCAL_API_ID, LAMBDER_PARENT_REQUEST_HEADER } from "../shared/wire/LambderInvokeApiId.js";
+import { LAMBDER_INVOKE_API_ID, LAMBDER_LOCAL_API_ID, LAMBDER_PARENT_REQUEST_HEADER } from "../shared/wire/LambderEventApiIds.js";
 import { buildEnvelopeFields } from "../shared/transport/LambderApiTransport.js";
 import { currentRequestId } from "../shared/util/LambderInvocationScope.js";
 /**

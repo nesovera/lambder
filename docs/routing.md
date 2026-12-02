@@ -234,7 +234,7 @@ order they were added.
 
 | Event | Signature | Purpose |
 | --- | --- | --- |
-| `created` | `(lambder) => void` | Runs once, lazily, before the first request or event is handled (and again on the next one if it failed). One-time setup that needs the instance |
+| `created` | `(lambder) => void` | Runs once, lazily, before the first request or event is handled (and again on the next one if it failed). One-time setup that needs the instance. On a [Cloudflare Worker](./workers.md#what-differs-from-lambda) requests arriving before it has finished each run it |
 | `beforeRender` | `(ctx, res) => ctx \| response \| Error` | Inspect or modify the context; return a response to short-circuit, or throw |
 | `afterRender` | `(ctx, res, response) => response` | Inspect or modify the finished response |
 | `fallback` | `(ctx, res) => void` | Runs when nothing matched, after `beforeRender`. Logging and cleanup; it cannot answer |
@@ -356,7 +356,8 @@ The context evens out what the gateways disagree on:
   synthesizes itself (`LambderInvokeCaller`, `lambder/testing`, the handler
   transport) carry the path decoded and say so by their own
   `requestContext.apiId`, so a caller naming a lambda-url host gets no second
-  decode.
+  decode. A [Worker handler](./workers.md)'s event carries the path as the
+  visitor wrote it, and says so the same way.
   `ctx.path` is the path decoded exactly once whichever sent it, so
   `addRoute("/hakkımızda")` and a file named `team photo.jpg` are found on
   all three, and an escape inside the path stays text: `/%2561dmin` is never

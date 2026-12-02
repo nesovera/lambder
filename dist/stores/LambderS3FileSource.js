@@ -1,5 +1,5 @@
 import { remoteStoreFile } from "../shared/contracts/LambderFileSource.js";
-import { withInstallHint } from "./LambderSdkInstallHint.js";
+import { installHint } from "./LambderSdkInstallHint.js";
 const DEFAULT_NOT_FOUND_ERROR_NAMES = ["NoSuchKey", "NotFound", "AccessDenied", "KeyTooLongError", "InvalidURI", "InvalidObjectName"];
 /**
  * Files from an S3 bucket, or any S3-compatible store such as Cloudflare
@@ -47,7 +47,7 @@ export class LambderS3FileSource {
     }
     /** The SDK, loaded on the first read, and the client: the one supplied, or one made from clientConfig. */
     async s3() {
-        this.clientSdk ??= withInstallHint(import("@aws-sdk/client-s3"), "@aws-sdk/client-s3", "LambderS3FileSource", () => { this.clientSdk = undefined; });
+        this.clientSdk ??= import("@aws-sdk/client-s3").catch(installHint("@aws-sdk/client-s3", "LambderS3FileSource", () => { this.clientSdk = undefined; }));
         const sdk = await this.clientSdk;
         this.client ??= new sdk.S3Client(this.clientConfig ?? {});
         return { sdk, client: this.client };

@@ -22,7 +22,7 @@
  */
 
 import type { AttributeValue, DynamoDBClient } from "@aws-sdk/client-dynamodb";
-import { withInstallHint } from "./LambderSdkInstallHint.js";
+import { installHint } from "./LambderSdkInstallHint.js";
 
 type LambderDynamoClientSdk = typeof import("@aws-sdk/client-dynamodb");
 
@@ -30,7 +30,7 @@ let clientSdk: Promise<LambderDynamoClientSdk> | undefined;
 
 /** `@aws-sdk/client-dynamodb`, for the item-level API every store speaks. */
 const loadDynamoClientSdk = (user: string): Promise<LambderDynamoClientSdk> => {
-    clientSdk ??= withInstallHint(import("@aws-sdk/client-dynamodb"), "@aws-sdk/client-dynamodb", user, () => { clientSdk = undefined; });
+    clientSdk ??= import("@aws-sdk/client-dynamodb").catch(installHint("@aws-sdk/client-dynamodb", user, () => { clientSdk = undefined; }));
     return clientSdk;
 };
 

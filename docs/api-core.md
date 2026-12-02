@@ -66,7 +66,9 @@ Directories are layers, and imports only ever point down. From the bottom:
 4. `api/`: this core, over `shared/` and `session/`.
 5. `client/`: the browser caller, over `shared/` alone.
 6. `core/`, `mock/`, `invoke/`: the three adapters, each over everything
-   below it. `core/` and `mock/` never import each other; `invoke/` may name a
+   below it. `core/` holds the Worker handler too (`getWorkerHandler`), which
+   builds the event a Cloudflare Worker's request stands for and hands it to
+   the same server, so it needs nothing of `invoke/`. `core/` and `mock/` never import each other; `invoke/` may name a
    `core/` TYPE (it synthesizes events for a Lambder server and decodes its
    results) and never a `core/` value; `mock/` may import only
    `stores/LambderMemory*`.

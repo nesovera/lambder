@@ -9,6 +9,78 @@ sit on its first published patch, and later patches list only what they changed.
 Releases up to 3.2.6 carry git tags; the ones after it were published without
 one, so versions are not cross-linked to tag comparisons here.
 
+## [16.4.1] - 2026-12-02
+
+A minor for an app that wants to run on Cloudflare Workers: the same instance
+is a Worker with one line. All a deployed app on Lambda sees change is the
+type of a few served files, listed under Changed.
+
+### Added
+
+- **A Lambder app as a Cloudflare Worker.** `lambder.getWorkerHandler()`
+  returns what a Worker's module exports as its default. Each request
+  reaches the app as the payload format 2.0 event a gateway would have
+  delivered, so the routes, APIs, guards, hooks, sessions and finalization
+  are the ones a Lambda runs, and the answer goes back as a `Response`.
+  `ctx.ip` is the address Cloudflare observed, with no trusted header to
+  configure, and `trustedClientIpHeaders` and `trustedHostHeaders` are read
+  there only on a request that carries the `originProof`, since nothing in
+  front of a Worker writes those headers but the visitor; the path is
+  decoded once, as on every gateway; and the invocation's request id is the
+  request's Ray ID. A request body over the
+  handler's `maxRequestBytes` (default 6 MB, a Lambda invocation's own
+  limit) is answered `413` before the app sees the request. The Worker needs
+  the `nodejs_compat` compatibility flag. See
+  [Running on Cloudflare Workers](./docs/workers.md), which has the setup,
+  the bundler settings, and what does not carry over (files from disk,
+  `LambderInvokeCaller`, state in the memory stores).
+- **`currentWorkerRequest()`.** What the runtime handed the Worker, from
+  anywhere under a request: the bindings, the execution context for
+  `waitUntil`, and the request itself for its `cf` properties. `null`
+  anywhere else, a Lambda included. The bindings are typed as the project's
+  own `Cloudflare.Env`, which `wrangler types` generates, so one it does not
+  declare is a type error; a type argument names another, and a second one
+  Cloudflare's whole `ExecutionContext`.
+- The suite runs an app in the Workers runtime itself (`tests/worker`, in
+  `workerd` through Miniflare) and holds the published Worker types to
+  Cloudflare's (`tests/package/worker-types.test.ts`), so `miniflare`,
+  `rolldown` and `@cloudflare/workers-types` are new dev dependencies, and
+  nothing published names Cloudflare's types.
+
+### Changed
+
+- **The mime type of a served file comes from `mime` rather than
+  `mime-types`**, which takes 100 KB off a minified server bundle and needs
+  no `require()` of a Node module. It applies, as before, only to a file
+  whose source names no type. The types that differ are mostly the current
+  standard's: `.js` and `.mjs` are `text/javascript`, `.wav` is `audio/wav`,
+  `.aac` is `audio/aac`, `.sql` is `application/sql`, `.mts` is a video type,
+  and an installer or a disk image (`.exe`, `.dll`, `.msi`, `.deb`, `.dmg`,
+  `.iso`) is `application/octet-stream`, which is also what `.es` and
+  `.hsj2` fall back to. Text types and JSON carry the UTF-8 charset, every
+  `+json` type now included (`.geojson`, `.jsonld`, `.gltf`).
+- **On a Worker, answers are compressed only when the app names
+  `compression`**, as behind a REST API: Cloudflare's network compresses
+  what a Worker answers, and compressing first would spend the Worker's CPU
+  time on work done anyway. Named, the encoding is one the visitor asked
+  for (Cloudflare rewrites `Accept-Encoding` before a Worker sees it and
+  keeps the visitor's own aside, which is the one read), and the answer
+  leaves the Worker as it is.
+- **On a Worker, the call summary line is a `console.log` line.** The
+  Workers runtime prefixes what is written to standard output, which would
+  stop the line reading as JSON, and hands a `console.log` line on as it is.
+  On Lambda the line is written to stdout as before.
+- **On a Worker, requests arriving before the `created` hooks have finished
+  each run them, and each load a lazy group.** The runtime ends a request's
+  work with the request, so a run shared between requests could be one that
+  never settles, and every request after it would wait for good. On Lambda
+  invocations share one run as before.
+- **An app without the AWS SDK can be bundled by esbuild and wrangler.** The
+  stores and file sources load the SDK's packages by an import that handles
+  its own failure, as `LambderInvokeCaller` did, so a package that is not
+  installed is left to the runtime instead of failing the build. Using a class
+  whose package is missing fails with the same install message as before.
+
 ## [16.3.1] - 2026-11-26
 
 A minor for an app whose screens show some calls' loading in their own

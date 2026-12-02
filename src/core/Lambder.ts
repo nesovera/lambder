@@ -118,7 +118,9 @@ import { LambderCrashHandling } from "./LambderCrashHandling.js";
 import { currentInvocation, runInvocation, type LambderInvocationRecord } from "./LambderInvocationScope.js";
 import { roundedMilliseconds, writeCallSummaryLine, type LambderCallSummary } from "./LambderCallSummary.js";
 import { outcomeOfAnswerText } from "../shared/wire/LambderCallOutcome.js";
-import { LAMBDER_INVOKE_API_ID, LAMBDER_PARENT_REQUEST_HEADER } from "../shared/wire/LambderInvokeApiId.js";
+import { LAMBDER_INVOKE_API_ID, LAMBDER_PARENT_REQUEST_HEADER, LAMBDER_WORKER_API_ID } from "../shared/wire/LambderEventApiIds.js";
+import { LambderOneTimeWork } from "./LambderOneTimeWork.js";
+import { workerHandlerOf, type LambderWorkerHandler, type LambderWorkerHandlerOptions } from "./LambderWorkerHandler.js";
 import { policyBuildersFor } from "./LambderPolicyBuilders.js";
 import {
     assertCreateOptions,
@@ -291,8 +293,8 @@ export default class Lambder<
     private readonly apiHandlers = new Map<string, { output: z.ZodType; compress: boolean | "auto"; handler: (ctx: never) => LambderMaybePromise<unknown> }>();
     /** Every group name registered, lazy or not: the duplicate-group check. */
     private readonly apiGroupNames = new Set<string>();
-    /** The lazy groups not loaded yet, each with its load in progress, if one is. */
-    private readonly lazyApiGroups = new Map<string, { group: LambderLazyApiGroup; loading: Promise<void> | null }>();
+    /** The load of each lazy group not loaded yet, by the group's name. */
+    private readonly lazyApiGroups = new Map<string, LambderOneTimeWork>();
     /**
      * The guards given at creation merged into one map, and every registered
      * module's beside them, kept for registration (a guard's session and
@@ -314,7 +316,10 @@ export default class Lambder<
         "afterRender": { priority: number, hookFn: LambderAfterRenderHook }[],
         "fallback": { priority: number, hookFn: LambderFallbackHook }[],
     } = { "created": [], "beforeRender": [], "afterRender": [], "fallback": [] };
-    private initPromise: Promise<void> | null = null;
+    /** The `created` hooks, run before the first invocation is handled. */
+    private readonly initialization = new LambderOneTimeWork(async () => {
+        for(const hook of this.hookList["created"]){ await hook.hookFn(this); }
+    });
 
     private globalErrorHandler: LambderGlobalErrorHandler | null = null;
     private routeFallbackHandler: LambderFallbackHandler | null = null;
@@ -326,6 +331,8 @@ export default class Lambder<
     private eventActionList: EventActionObject[] = [];
     private corsConfig: LambderCorsConfig | null = null;
     private finalizeOptions: LambderFinalizeOptions;
+    /** Whether the app named `compression` at create(): what decides it where compressing is not the default (see finalizeOptionsFor). */
+    private readonly compressionNamed: boolean;
     /** Whether every endpoint has to declare guards (create()'s requireApiGuards). */
     private readonly requireApiGuards: boolean;
     /** Whether every refusal an API answers with has to name a code (declareRefusals's requireCodes). */
@@ -360,14 +367,14 @@ export default class Lambder<
         this.apiVersion = options.apiVersion ?? null;
 
         // Resolved (and validated) by the same function the at-rest stores
-        // use; on unless explicitly disabled, except on a REST API, where it
-        // is on only when the app names it: see LambderFinalizeOptions.
-        const compression = resolveCompressionOption(options.compression, DEFAULT_RESPONSE_COMPRESSION_SETTINGS);
+        // use; on unless explicitly disabled, except where it is on only
+        // when the app names it: see finalizeOptionsFor.
         this.finalizeOptions = {
-            compression: { v1: options.compression === undefined ? null : compression, v2: compression },
+            compression: resolveCompressionOption(options.compression, DEFAULT_RESPONSE_COMPRESSION_SETTINGS),
             etag: options.etag ?? DEFAULT_FINALIZE_OPTIONS.etag,
             maxResponseBytes: options.maxResponseBytes ?? DEFAULT_FINALIZE_OPTIONS.maxResponseBytes,
         };
+        this.compressionNamed = options.compression !== undefined;
         if(options.cors !== undefined && options.cors !== false){
             this.corsConfig = options.cors === true ? {} : options.cors;
         }
@@ -661,7 +668,9 @@ export default class Lambder<
         instance.rateLimitPolicies = { ...instance.rateLimitPolicies, ...added.rateLimitPolicies };
         for(const group of registrable){
             instance.apiGroupNames.add(group.name);
-            if(group.kind === "lambderLazyApiGroup") instance.lazyApiGroups.set(group.name, { group, loading: null });
+            if(group.kind === "lambderLazyApiGroup"){
+                instance.lazyApiGroups.set(group.name, new LambderOneTimeWork(() => instance.loadLazyApiGroup(group)));
+            }
         }
         for(const api of prepared) instance.commitApi(api);
         instance.actionList.push({
@@ -682,7 +691,7 @@ export default class Lambder<
      * registration fails rejects here, which is the point of calling it.
      */
     async loadApiGroups(): Promise<void> {
-        for(const name of [...this.lazyApiGroups.keys()]) await this.loadLazyApiGroup(name);
+        for(const load of [...this.lazyApiGroups.values()]) await load.finish();
     }
 
     /**
@@ -709,7 +718,7 @@ export default class Lambder<
      */
     private async registeredDefinitionOf(apiName: string): Promise<LambderApiDefinition | undefined> {
         const group = splitApiName(apiName)?.group;
-        if(group !== undefined && this.lazyApiGroups.has(group)) await this.loadLazyApiGroup(group);
+        if(group !== undefined) await this.lazyApiGroups.get(group)?.finish();
         return this.apiDefinitions.get(apiName);
     }
 
@@ -725,42 +734,36 @@ export default class Lambder<
     }
 
     /**
-     * A lazy group, loaded once: its import, checked to be the group it was
-     * registered as, then registered. Concurrent first calls share one load;
-     * a failed load is forgotten, so the next call tries again rather than
-     * answering every later call with the first failure.
+     * A lazy group's load (see LambderOneTimeWork for who runs it and when):
+     * its import, checked to be the group it was registered as, then
+     * registered.
      */
-    private async loadLazyApiGroup(name: string): Promise<void> {
-        const lazy = this.lazyApiGroups.get(name);
-        if(!lazy) return;
-        if(!lazy.loading){
-            const loading = (async () => {
-                const loaded: unknown = await lazy.group.load();
-                if(!isRegistrableApiGroup(loaded) || loaded.kind !== "lambderApiGroup"){
-                    throw new Error(`Lambder: the loader of lazy group "${name}" resolved to something that is not a group. Resolve to the value defineApiGroup() built.`);
-                }
-                if(loaded.name !== name){
-                    throw new Error(`Lambder: lazy group "${name}" loaded the group "${loaded.name}". The loader must resolve to the group of the name it was registered under.`);
-                }
-                // A module's guards and policies are added when its group is
-                // registered, at startup, so a collision fails the boot and a
-                // route charging one of its policies finds it from the first
-                // request; one first met here would do neither.
-                for(const { module } of apiModuleUsesOf(loaded)){
-                    if(!this.pipeline.hasModule(module)){
-                        throw new Error(
-                            `Lambder: lazy group "${name}" loaded endpoints a module's builders declared, and was registered with a lazyApiGroup that does not carry that module. ` +
-                            `Register it with the module's own lazyApiGroup, so its guards, rate-limit policies and API facts are added at startup.`
-                        );
-                    }
-                }
-                for(const api of this.prepareApiGroup(loaded)) this.commitApi(api);
-                this.lazyApiGroups.delete(name);
-            })();
-            lazy.loading = loading;
-            loading.catch(() => { if(lazy.loading === loading) lazy.loading = null; });
+    private async loadLazyApiGroup(group: LambderLazyApiGroup): Promise<void> {
+        const { name } = group;
+        const loaded: unknown = await group.load();
+        // Two requests of a Worker may load one group at once, and the first
+        // to get here registered it.
+        if(!this.lazyApiGroups.has(name)) return;
+        if(!isRegistrableApiGroup(loaded) || loaded.kind !== "lambderApiGroup"){
+            throw new Error(`Lambder: the loader of lazy group "${name}" resolved to something that is not a group. Resolve to the value defineApiGroup() built.`);
         }
-        await lazy.loading;
+        if(loaded.name !== name){
+            throw new Error(`Lambder: lazy group "${name}" loaded the group "${loaded.name}". The loader must resolve to the group of the name it was registered under.`);
+        }
+        // A module's guards and policies are added when its group is
+        // registered, at startup, so a collision fails the boot and a
+        // route charging one of its policies finds it from the first
+        // request; one first met here would do neither.
+        for(const { module } of apiModuleUsesOf(loaded)){
+            if(!this.pipeline.hasModule(module)){
+                throw new Error(
+                    `Lambder: lazy group "${name}" loaded endpoints a module's builders declared, and was registered with a lazyApiGroup that does not carry that module. ` +
+                    `Register it with the module's own lazyApiGroup, so its guards, rate-limit policies and API facts are added at startup.`
+                );
+            }
+        }
+        for(const api of this.prepareApiGroup(loaded)) this.commitApi(api);
+        this.lazyApiGroups.delete(name);
     }
 
     /**
@@ -1096,6 +1099,36 @@ export default class Lambder<
         ) as LambderHandler;
     }
 
+    /**
+     * The instance as a Cloudflare Worker: what the Worker's module exports
+     * as its default.
+     *
+     * @example
+     * // worker.ts
+     * export default lambder.getWorkerHandler();
+     *
+     * Each request reaches the same routes, APIs, hooks and guards a Lambda's
+     * would, as the event a gateway would have delivered (`ctx.event` is a
+     * payload format 2.0 event, `ctx.ip` the address Cloudflare observed),
+     * and the answer goes back as a Response. A handler that needs what only
+     * a Worker has (a binding, `waitUntil`, the request's `cf` properties)
+     * asks currentWorkerRequest(). The Worker needs the `nodejs_compat`
+     * compatibility flag.
+     *
+     * Two things differ from a Lambda behind an HTTP API. Answers are
+     * compressed only when the app names `compression` at create(), since
+     * Cloudflare's network compresses what a Worker answers. And a request
+     * body over `maxRequestBytes` (default 6 MB, a Lambda invocation's own
+     * limit) is answered 413 before the server sees it.
+     *
+     * `TEnv` types the bindings the handler's `fetch` takes, for an app that
+     * holds the export to Cloudflare's `ExportedHandler<Env>`. It is the
+     * project's own `Cloudflare.Env` unless named.
+     */
+    getWorkerHandler<TEnv = Cloudflare.Env>(options: LambderWorkerHandlerOptions = {}): LambderWorkerHandler<TEnv> {
+        return workerHandlerOf<TEnv>(this.getHandler(), options);
+    }
+
     /** True when the Lambda event is an API Gateway HTTP event (REST API v1 or HTTP API / Function URL v2). */
     static isHttpEvent(event: unknown): event is LambderHttpEvent {
         if(!event || typeof event !== "object") return false;
@@ -1107,21 +1140,22 @@ export default class Lambder<
     // The request path
     // One HTTP invocation, from the event to the finalized response.
     // =====================================================================
-    private ensureInitialized(): Promise<void> {
-        if(!this.initPromise){
-            const pending = (async () => {
-                for(const hook of this.hookList["created"]){ await hook.hookFn(this); }
-            })();
-            this.initPromise = pending;
-            // A `created` hook usually reaches something that can be briefly
-            // unavailable (a first DynamoDB read, a secret fetch). A kept
-            // rejection would answer every later invocation on the warm
-            // container with that first failure, so it is forgotten and the
-            // next invocation runs the hooks again. Whoever is awaiting this
-            // one still gets the rejection.
-            pending.catch(() => { if(this.initPromise === pending) this.initPromise = null; });
-        }
-        return this.initPromise;
+    /**
+     * How an answer to this event is finalized: as the app set it at
+     * create(), but for compression it left unnamed, which is the default
+     * behind an HTTP API and a Function URL only. The other two compress
+     * when the app names it:
+     *
+     * - A REST API (a 1.0 event) hands a compressed body on to the browser
+     *   only when its binaryMediaTypes match, which in practice means `*\/*`:
+     *   compressing there by default would send most answers as base64 text.
+     * - A Worker's network compresses what the Worker answers, for each
+     *   visitor as that visitor accepts it, and compressing here first would
+     *   spend the Worker's CPU time on work the network does anyway.
+     */
+    private finalizeOptionsFor(event: LambderHttpEvent): LambderFinalizeOptions {
+        const compressesUnnamed = isV2HttpEvent(event) && event.requestContext.apiId !== LAMBDER_WORKER_API_ID;
+        return this.compressionNamed || compressesUnnamed ? this.finalizeOptions : { ...this.finalizeOptions, compression: null };
     }
 
     private applyCors(allowedOrigin: string | null, response: LambderResponse, isPreflight: boolean): void {
@@ -1300,7 +1334,7 @@ export default class Lambder<
         let allowedOrigin: string | null = null;
 
         try {
-            await this.ensureInitialized();
+            await this.initialization.finish();
             started = true;
             ctx = bindContextTools(createContext(event, lambdaContext, this.contextOptions()), this.contextTools);
             invocation.call = apiCallOf(ctx, event);
@@ -1356,7 +1390,7 @@ export default class Lambder<
 
             // An API answer names its outcome; a route's answer names none, and reads from its status.
             invocation.outcome = response.callOutcome ?? (ctx.api ? { outcome: "other", code: null } : outcomeOfStatus(response.statusCode));
-            return await finalizeResponse(ctx, response, this.finalizeOptions, ctx.eventFormat);
+            return await finalizeResponse(ctx, response, this.finalizeOptionsFor(event), ctx.eventFormat);
         }catch(err){
             // A crash before the context existed (a created hook that failed)
             // still answers an API call, and its summary line is the one a
@@ -1436,11 +1470,11 @@ export default class Lambder<
         try {
             if(this.globalErrorHandler){
                 const errorResponse = await this.globalErrorHandler(error, ctx, this.getResponseBuilder(ctx ?? undefined));
-                return await finalizeResponse(ctx, this.withCallHeaders(ctx, allowedOrigin, errorResponse), this.finalizeOptions, eventFormat);
+                return await finalizeResponse(ctx, this.withCallHeaders(ctx, allowedOrigin, errorResponse), this.finalizeOptionsFor(event), eventFormat);
             }
         } catch(handlerErr){
             if(handlerErr instanceof LambderResponse){
-                try { return await finalizeResponse(ctx, this.withCallHeaders(ctx, allowedOrigin, handlerErr), this.finalizeOptions, eventFormat); } catch { /* fall through */ }
+                try { return await finalizeResponse(ctx, this.withCallHeaders(ctx, allowedOrigin, handlerErr), this.finalizeOptionsFor(event), eventFormat); } catch { /* fall through */ }
             } else {
                 // A second crash, in the code meant to answer the first:
                 // reported in its own right, with the thrown value as its
@@ -1557,7 +1591,7 @@ export default class Lambder<
     private async renderEventAction(event: unknown, lambdaContext: Context): Promise<unknown> {
         let started = false;
         try {
-            await this.ensureInitialized();
+            await this.initialization.finish();
             started = true;
             for(const action of this.eventActionList){
                 if(action.match(event)){

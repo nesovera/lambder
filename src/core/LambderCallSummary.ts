@@ -1,4 +1,5 @@
 import type { LambderCallOutcome } from "../shared/wire/LambderCallOutcome.js";
+import { isWorkersRuntime } from "./LambderWorkersRuntime.js";
 
 /**
  * One API call, or one request a route answered, as its summary line records
@@ -37,15 +38,23 @@ export type LambderCallSummary = {
 /**
  * Where the summaries go: the default writes each as one JSON line on
  * stdout, where a Lambda function's log group keeps it and CloudWatch Logs
- * Insights reads its fields without a parse step; a function receives each
- * instead; false writes none.
+ * Insights reads its fields without a parse step (on a Cloudflare Worker,
+ * as one console.log line, which the Worker's logs read the same way); a
+ * function receives each instead; false writes none.
  */
 export type LambderCallSummaryOption = false | ((summary: LambderCallSummary) => void);
 
-/** One JSON line on stdout, written directly rather than through console.log, which on Lambda prefixes a timestamp and a level that would stop the line reading as JSON. */
+/**
+ * One JSON line where the runtime's logs keep it as the line it is. On Lambda
+ * that is stdout, written directly rather than through console.log, which
+ * there prefixes a timestamp and a level that would stop the line reading as
+ * JSON. On a Worker it is the other way round: the runtime has a
+ * process.stdout and prefixes what is written to it (`stdout: `), and hands
+ * on a console.log line untouched, which its logs then read the fields of.
+ */
 export const writeCallSummaryLine = (summary: LambderCallSummary): void => {
     const line = `${JSON.stringify(summary)}\n`;
-    if(typeof process !== "undefined" && typeof process.stdout?.write === "function") process.stdout.write(line);
+    if(!isWorkersRuntime() && typeof process !== "undefined" && typeof process.stdout?.write === "function") process.stdout.write(line);
     else console.log(line.trimEnd());
 };
 

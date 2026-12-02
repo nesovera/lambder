@@ -5,7 +5,7 @@ import { constantTimeEquals } from "../shared/util/LambderTextDigest.js";
 import { base64ToText } from "../shared/util/LambderBase64.js";
 import { LambderAnswerHeaders } from "../shared/wire/LambderAnswerHeaders.js";
 import { DEFAULT_API_PATH } from "../shared/wire/LambderDefaultApiPath.js";
-import { LAMBDER_INVOKE_API_ID, LAMBDER_LOCAL_API_ID } from "../shared/wire/LambderInvokeApiId.js";
+import { LAMBDER_INVOKE_API_ID, LAMBDER_LOCAL_API_ID, LAMBDER_WORKER_API_ID } from "../shared/wire/LambderEventApiIds.js";
 import { bindCallTools, responseToolsOf } from "../api/LambderApiCallContext.js";
 import { decodeRequestPath } from "./LambderRequestPath.js";
 import { refuse } from "../shared/wire/LambderApiRefusal.js";
@@ -56,7 +56,8 @@ const UNBOUND_CONTEXT_TOOLS = {
  * Asked of a gateway's event only. An event Lambder synthesized (an invoke,
  * lambder/testing, the handler transport) carries one of Lambder's own
  * apiIds and its path decoded, and names whatever host its caller chose,
- * this domain included.
+ * this domain included; a Worker handler's event carries its own apiId and
+ * its path still percent-encoded, whatever host the Worker answers at.
  */
 const FUNCTION_URL_DOMAIN = /\.lambda-url\.[a-z0-9-]+\.on\.aws$/i;
 /** A value a Host header may carry: a name or an address, and a port. Anything else from a forwarded header is not taken as the host. */
@@ -87,8 +88,10 @@ export const createContext = (event, lambdaContext, { apiPath = DEFAULT_API_PATH
     if (isV2HttpEvent(event)) {
         host = headers.host || event.requestContext.domainName || "";
         const apiId = event.requestContext.apiId;
-        pathAlreadyDecoded = apiId === LAMBDER_INVOKE_API_ID || apiId === LAMBDER_LOCAL_API_ID
-            || !FUNCTION_URL_DOMAIN.test(event.requestContext.domainName ?? "");
+        // A Worker handler hands the path over still percent-encoded, as
+        // a Function URL does, whatever host the Worker answers at.
+        pathAlreadyDecoded = apiId !== LAMBDER_WORKER_API_ID && (apiId === LAMBDER_INVOKE_API_ID || apiId === LAMBDER_LOCAL_API_ID
+            || !FUNCTION_URL_DOMAIN.test(event.requestContext.domainName ?? ""));
         rawPath = withoutStagePrefix(event.rawPath, event.requestContext.stage);
         method = event.requestContext.http.method;
         get = {};
@@ -154,7 +157,16 @@ export const createContext = (event, lambdaContext, { apiPath = DEFAULT_API_PATH
     // delivered as sourceIp and Host), and no header is read for either. An
     // invoke is told by the apiId, which a gateway writes itself.
     const invokedDirectly = event.requestContext?.apiId === LAMBDER_INVOKE_API_ID;
-    const readsForwarding = proven && !invokedDirectly;
+    // A Worker has no such proxy either, unless the app proves one: the
+    // network that hands a Worker its requests gives the address and the
+    // host itself, and they are the event's own. A header an app trusts
+    // because its proxy writes it in front of another deployment (a
+    // CloudFront viewer address, a forwarded host) is, on a Worker, whatever
+    // the visitor wrote. So on a Worker's event the trusted headers are read
+    // only on a request that carries the origin proof, which says a proxy the
+    // app configured stands in front of the Worker and sent this request.
+    const deliveredByWorker = event.requestContext?.apiId === LAMBDER_WORKER_API_ID;
+    const readsForwarding = proven && !invokedDirectly && (!deliveredByWorker || originProof !== null);
     const arrivedVia = invokedDirectly ? "invoke" : !originProof ? "unverified" : proven ? "proxy" : "direct";
     // The first trusted header carrying a well-formed host, leftmost entry,
     // else the host the gateway saw. Behind CloudFront a Function URL sees

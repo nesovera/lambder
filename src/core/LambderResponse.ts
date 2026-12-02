@@ -221,13 +221,12 @@ export type LambderResponseCompressionOption = LambderCompressionOption<LambderR
 
 export type LambderFinalizeOptions = {
     /**
-     * Resolved settings per event format, or null where compression is off:
-     * the same `Settings | null` contract the stores hold. Per format because
-     * a REST API (v1) hands a compressed body on to the browser only when its
-     * binaryMediaTypes match, which in practice means `*\/*`: compressing
-     * there by default would send most answers as base64 text.
+     * Resolved settings, or null where compression is off: the same
+     * `Settings | null` contract the stores hold. Off is the app's own
+     * `false`, and also an app that named nothing where compressing is not
+     * the default (see Lambder's finalizeOptionsFor).
      */
-    compression: Record<LambderHttpEventFormat, LambderResponseCompressionSettings | null>;
+    compression: LambderResponseCompressionSettings | null;
     etag: boolean;
     /** Guard against Lambda's ~6MB response cap with a clear error. */
     maxResponseBytes: number;
@@ -248,7 +247,7 @@ export const DEFAULT_RESPONSE_COMPRESSION_SETTINGS: LambderResponseCompressionSe
 };
 
 export const DEFAULT_FINALIZE_OPTIONS: LambderFinalizeOptions = {
-    compression: { v1: null, v2: DEFAULT_RESPONSE_COMPRESSION_SETTINGS },
+    compression: DEFAULT_RESPONSE_COMPRESSION_SETTINGS,
     etag: true,
     maxResponseBytes: 5_500_000,
 };
@@ -397,19 +396,19 @@ export const finalizeResponse = async (
 
         const contentType = response.getHeader("Content-Type")?.[0];
         const alreadyEncoded = !!response.getHeader("Content-Encoding");
-        const formatCompression = options.compression[format];
+        const { compression } = options;
         const eligibleForCompression = !alreadyEncoded && (
             response.compress === true ||
             (
                 response.compress === "auto" &&
-                formatCompression !== null &&
-                identity.length >= formatCompression.minBytes &&
+                compression !== null &&
+                identity.length >= compression.minBytes &&
                 isCompressibleContentType(contentType)
             )
         );
         // compress: true forces compression even with it off, so the
         // settings fall back to the defaults rather than being absent.
-        const settings = formatCompression ?? DEFAULT_RESPONSE_COMPRESSION_SETTINGS;
+        const settings = compression ?? DEFAULT_RESPONSE_COMPRESSION_SETTINGS;
         let encoding: LambderEncoding | null = null;
         if(eligibleForCompression){
             // Vary even when this client didn't accept an encoding, to keep caches correct.

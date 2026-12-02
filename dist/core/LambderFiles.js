@@ -1,4 +1,4 @@
-import mimeTypeResolver from "mime-types";
+import mimeTypeResolver from "mime";
 import { LRUCache } from "lru-cache";
 import { LambderTemplatingEngine } from "./LambderTemplatingEngine.js";
 import { LAMBDER_BACKEND_SWAP } from "../shared/util/LambderTestingDoors.js";
@@ -15,6 +15,17 @@ const DEFAULT_MISS_TTL_SECONDS = 60;
 const MISS_MEMORY_MAX_BYTES = 4 * 1024 * 1024;
 /** What an entry costs beside its bytes, so the byte budget also bounds how many entries it holds. */
 const FILE_ENTRY_OVERHEAD_BYTES = 256;
+/**
+ * The mime type a path's extension stands for, for a file whose source names
+ * none. A text type carries a UTF-8 charset, so a .txt or an .html with no
+ * meta charset is not read in the browser's legacy encoding, and JSON carries
+ * one as the API answers do. XML carries none: it declares its own encoding
+ * inside, which a charset here would override.
+ */
+const mimeTypeFromExtension = (relativePath) => {
+    const mimeType = mimeTypeResolver.getType(relativePath) ?? "application/octet-stream";
+    return /^text\/|[/+]json$/.test(mimeType) ? `${mimeType}; charset=utf-8` : mimeType;
+};
 /**
  * The path a source is asked for, or null for one that names no file.
  *
@@ -111,11 +122,8 @@ export class LambderFiles {
         const entry = {
             body: file.body,
             // A source's own type as it gave it: the source knows the bytes'
-            // encoding (an S3 object stored as Latin-1 text/plain). Worked out
-            // from the extension, a text type carries a UTF-8 charset, so a
-            // .txt or an .html with no meta charset is not read in the
-            // browser's legacy encoding.
-            mimeType: file.mimeType || mimeTypeResolver.contentType(mimeTypeResolver.lookup(relativePath) || "application/octet-stream") || "application/octet-stream",
+            // encoding (an S3 object stored as Latin-1 text/plain).
+            mimeType: file.mimeType || mimeTypeFromExtension(relativePath),
             relativePath,
         };
         if (this.cache && entry.body.byteLength <= this.maxFileBytes)

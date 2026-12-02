@@ -10,8 +10,10 @@
   // root only has to be wide enough to cover both trees.
   "compilerOptions": { "noEmit": true, "rootDir": "." },
   "include": ["src/**/*", "tests/**/*", "examples/**/*"],
-  // The sample app declaration-emit.test.ts compiles imports the package by
-  // name, so it reads the built dist; the test compiles it after the build,
-  // in a project of its own, where this typecheck would read a stale one.
-  "exclude": ["node_modules", "dist", "tests/fixtures/declaration-app"]
+  // The sample apps declaration-emit.test.ts and worker-types.test.ts compile
+  // import the package by name, so they read the built dist; each test
+  // compiles its own after the build, in a project of its own, where this
+  // typecheck would read a stale one (and, for the Worker, under Cloudflare's
+  // types).
+  "exclude": ["node_modules", "dist", "tests/fixtures/declaration-app", "tests/fixtures/worker-types-app"]
 }

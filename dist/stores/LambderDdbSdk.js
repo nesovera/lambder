@@ -20,11 +20,11 @@
  * partition key and an item each have a limit that caller data can pass, and
  * a number attribute read back may be missing or not a number.
  */
-import { withInstallHint } from "./LambderSdkInstallHint.js";
+import { installHint } from "./LambderSdkInstallHint.js";
 let clientSdk;
 /** `@aws-sdk/client-dynamodb`, for the item-level API every store speaks. */
 const loadDynamoClientSdk = (user) => {
-    clientSdk ??= withInstallHint(import("@aws-sdk/client-dynamodb"), "@aws-sdk/client-dynamodb", user, () => { clientSdk = undefined; });
+    clientSdk ??= import("@aws-sdk/client-dynamodb").catch(installHint("@aws-sdk/client-dynamodb", user, () => { clientSdk = undefined; }));
     return clientSdk;
 };
 /**

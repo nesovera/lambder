@@ -505,6 +505,24 @@ one endpoint can come back with), `LambderContractRefusals` and
 
 See [The API core](./api-core.md).
 
+## Running on Cloudflare Workers
+
+`lambder.getWorkerHandler(options?)` is a method of the instance, so it has no
+export of its own.
+
+| Export | Client | Description |
+| --- | --- | --- |
+| `currentWorkerRequest` | | The request the calling code is answering on a Worker (`{ request, env, ctx }`: the request as the runtime handed it over, the Worker's bindings, its execution context for `waitUntil`), from anywhere under it; `null` anywhere else, a Lambda included |
+
+Types: `LambderWorkerHandler` (what `getWorkerHandler()` returns, a Worker
+module's default export), `LambderWorkerHandlerOptions` (`maxRequestBytes`),
+`LambderWorkerRequest` (what `currentWorkerRequest()` returns; its bindings
+are the project's `Cloudflare.Env` unless named),
+`LambderWorkerExecutionContext` (the part of Cloudflare's execution context a
+handler is given).
+
+See [Running on Cloudflare Workers](./workers.md).
+
 ## Invoking another Lambder app
 
 | Export | Client | Description |

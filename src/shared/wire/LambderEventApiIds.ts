@@ -10,6 +10,7 @@
  * writes it and the server reads it, and the two must agree byte for byte.
  */
 export const LAMBDER_INVOKE_API_ID = "lambder-invoke";
+
 /**
  * The `requestContext.apiId` of a browser-shaped event Lambder synthesizes
  * (lambder/testing, lambderHandlerTransport): a request standing for one a
@@ -25,6 +26,27 @@ export const LAMBDER_INVOKE_API_ID = "lambder-invoke";
  * it.
  */
 export const LAMBDER_LOCAL_API_ID = "lambder-local";
+
+/**
+ * The `requestContext.apiId` of the event a Worker handler builds from the
+ * request its runtime handed it (Lambder.getWorkerHandler): a request that
+ * came in over HTTP, delivered by a Worker where a gateway would have
+ * delivered it. Hyphenated like the two ids above, so no gateway's event
+ * carries it.
+ *
+ * The server reads it for three things. Its path is still percent-encoded,
+ * as a Function URL's is, so the server decodes it, once, whatever host the
+ * Worker answers at. Its trusted forwarding headers are read only on a
+ * request that carries the origin proof, since nothing else in front of a
+ * Worker writes them but the visitor (see createContext). And its answer is
+ * compressed only when the app names `compression`, since the network in
+ * front of a Worker compresses what the Worker answers (see `compression`
+ * at create()). An invoker that writes it on a Lambda gains nothing: it
+ * writes the whole event either way. Declared beside the other two for the same reason: the
+ * builder writes it and the server reads it.
+ */
+export const LAMBDER_WORKER_API_ID = "lambder-worker";
+
 /**
  * The request id of the invocation that made an invoke, when it runs under a
  * Lambder handler: the invoke event builder writes it, and the callee's call

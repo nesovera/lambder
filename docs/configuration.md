@@ -26,7 +26,7 @@ policy types; the curried creator is the canonical entry.
 | `minApiVersion` | none | The oldest client build still served: a call naming a lower `version` answers `versionExpired` whatever its signature says. Dotted numbers compared segment by segment; a floor above `apiVersion` throws at creation, since it would refuse the build's own clients |
 | `apiSignatures` | none | The generated signature map (`lambder.apiSignatures()`), the same file the frontend ships with; enables the signature gate. See [APIs](./apis.md#signatures-when-a-client-must-update) |
 | `files` | none | Where the app's files come from, for `servePublicFiles`, `serveIndexHtml`, `res.file` and `res.templateFile`. See [Frontend hosting](./frontend-hosting.md) |
-| `compression` | `true` (off on a REST API unless given) | Automatic response compression. `true` is `{ minBytes: 860, encodings: ["br", "gzip"], quality: 5 }`; `false` disables it. See [Responses](./responses.md#compression) |
+| `compression` | `true` (off on a REST API and on a Cloudflare Worker unless given) | Automatic response compression. `true` is `{ minBytes: 860, encodings: ["br", "gzip"], quality: 5 }`; `false` disables it. See [Responses](./responses.md#compression) |
 | `etag` | `true` | Automatic ETag and `If-None-Match` 304 handling on GET/HEAD 200 responses |
 | `maxResponseBytes` | `5_500_000` | Guard threshold for Lambda's ~6MB response cap; a positive integer |
 | `maxRequestPayloadBytes` | `20_000_000` | Ceiling on what a compressed request payload may restore to. See [Frontend client](./client.md#compressed-request-payloads) |
@@ -164,6 +164,14 @@ writes itself, and never by the `x-lambder-invoke` marker, an ordinary header
 any HTTP caller can send; `ctx.arrivedVia` is `"invoke"` on such a request,
 and is what code that has to tell an invoke checks.
 
+A [Cloudflare Worker](./workers.md) reads none of them either, nor
+`trustedHostHeaders`, unless the app has an `originProof` and the request
+carries it. Cloudflare's network gives a Worker the visitor's address and the
+host itself, and those are what `ctx.ip` and `ctx.host` are. A header this
+option names for another deployment of the same app (a CloudFront viewer
+address in front of its Lambda) is, on the Worker, whatever the visitor
+wrote, so an app deployed to both keeps its options as they are.
+
 ## `trustedHostHeaders`
 
 `ctx.host` is the Host header the gateway received unless this option names a
@@ -259,7 +267,8 @@ originProof: {
 Every API call, and every request a route answered, is summarized in one
 line when it is answered, written to stdout as JSON by default. A Lambda
 function's log group keeps it, and CloudWatch Logs Insights reads its fields
-without a parse step:
+without a parse step (on a [Cloudflare Worker](./workers.md) the line is a
+`console.log` line, which the Worker's logs keep the same way):
 
 ```json
 {"kind":"lambder.call","api":"order.place","route":null,"outcome":"refusal","code":"order-closed","status":409,"durationMs":41.2,"handlerMs":12.8,"replayed":false,"coldStart":false,"requestId":"8c1f...","parentRequestId":null}

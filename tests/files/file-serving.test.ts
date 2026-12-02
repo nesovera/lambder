@@ -230,6 +230,25 @@ describe('Public file sources', () => {
         expect(read).toHaveBeenCalledWith('nested/page.txt');
     });
 
+    it.each([
+        ['page.html', 'text/html; charset=utf-8'],
+        ['main.js', 'text/javascript; charset=utf-8'],
+        ['notes.TXT', 'text/plain; charset=utf-8'],
+        ['rows.json', 'application/json; charset=utf-8'],
+        ['site.webmanifest', 'application/manifest+json; charset=utf-8'],
+        // XML declares its own encoding, which a charset here would override.
+        ['feed.xml', 'application/xml'],
+        ['logo.svg', 'image/svg+xml'],
+        ['photo.png', 'image/png'],
+        // Types outside the standards' own list, which a smaller library leaves out.
+        ['favicon.ico', 'image/vnd.microsoft.icon'],
+        ['orders.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+        ['dir.css/Makefile', 'application/octet-stream'],
+    ])('answers %s as %s when the source names no type', async (relativePath, contentType) => {
+        const reader = new LambderFiles({ read: async () => ({ body: Buffer.from('x') }) });
+        expect((await reader.read(relativePath))?.mimeType).toBe(contentType);
+    });
+
     it('falls through to the route fallback when the source has no such file', async () => {
         const { source } = makeSource();
         const result = await request(makeLambder(source), '/missing.js');
